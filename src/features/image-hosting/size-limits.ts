@@ -16,6 +16,8 @@ export const TELEGRAM_DEFAULT_MAX_MB = 20;
 export const DISCORD_DEFAULT_MAX_MB = 10;
 export const DISCORD_NITRO_MAX_MB = 25;
 export const IMGBB_DEFAULT_MAX_MB = 32;
+/** 去不图床/兰空图床免费额度常见的单图上限；可在渠道配置中覆盖 */
+export const LSKY_DEFAULT_MAX_MB = 10;
 export const R2_NATIVE_MAX_MB = 100;
 
 export interface ChannelSizeOverride {
@@ -79,6 +81,15 @@ export function resolveImgbbMaxBytes(): number | null {
 
 export function resolveFfskyMaxBytes(): number | null {
   return null;
+}
+
+export function resolveLskyMaxBytes(
+  provider?: { maxFileSizeMb?: number } | null,
+): number | null {
+  if (provider?.maxFileSizeMb && provider.maxFileSizeMb > 0) {
+    return mbToBytes(provider.maxFileSizeMb);
+  }
+  return mbToBytes(LSKY_DEFAULT_MAX_MB);
 }
 
 export function resolveR2NativeMaxBytes(): number | null {

@@ -2,10 +2,12 @@ import type { SystemConfig } from "@/features/config/config.schema";
 import * as ConfigService from "@/features/config/service/config.service";
 import * as DiscordChannelApi from "@/features/image-hosting/channels/discord";
 import * as HuggingFaceChannelApi from "@/features/image-hosting/channels/huggingface";
+import * as LskyChannelApi from "@/features/image-hosting/channels/lsky";
 import * as TelegramChannelApi from "@/features/image-hosting/channels/telegram";
 import * as WebDavChannelApi from "@/features/image-hosting/channels/webdav";
 import type {
   ActiveImageHostingProvider,
+  ApiKeyProvider,
   ApiKeyProviderType,
   ArticleImageHostingConfig,
   CommentImageHostingConfig,
@@ -18,6 +20,7 @@ import type {
 } from "@/features/image-hosting/image-hosting.schema";
 import {
   DEFAULT_FFSKY_API_ENDPOINT,
+  DEFAULT_LSKY_BASE_URL,
   IMGBB_API_ENDPOINT,
   TEST_IMAGE_BASE64,
 } from "@/features/image-hosting/image-hosting.schema";
@@ -33,6 +36,7 @@ import {
   resolveFfskyMaxBytes,
   resolveHuggingFaceMaxBytes,
   resolveImgbbMaxBytes,
+  resolveLskyMaxBytes,
   resolveR2NativeMaxBytes,
   resolveS3MaxBytes,
   resolveTelegramMaxBytes,
@@ -276,6 +280,59 @@ function buildApiKeyTrackingKey(providerType: string, ext: string): string {
   return `api-key/${providerType}/${ts}-${uuid}.${ext}`;
 }
 
+/**
+ * API Key 图床单渠道上传。lsky（兰空/去不图床）走 Bearer + 原生文件上传，
+ * imgbb/ffsky 走 Chevereto 的 base64 表单。
+ */
+async function uploadToApiKeyProvider(
+  provider: ApiKeyProvider,
+  file: File,
+): Promise<
+  Result<
+    { url: string; key: string },
+    { reason: "PROVIDER_REQUEST_FAILED"; message: string }
+  >
+> {
+  if (provider.type === "lsky") {
+    const result = await LskyChannelApi.uploadToLskyChannel(
+      {
+        baseUrl: provider.apiEndpoint?.trim() || DEFAULT_LSKY_BASE_URL,
+        token: provider.apiKey?.trim() ?? "",
+      },
+      file,
+    );
+    if (result.error) return result;
+    return ok({ url: result.data.url, key: result.data.key });
+  }
+
+  const { fieldName, defaultEndpoint } = getApiKeyProviderFieldInfo(provider.type);
+  const endpoint =
+    provider.type === "ffsky"
+      ? provider.apiEndpoint?.trim() || defaultEndpoint
+      : defaultEndpoint;
+
+  const base64 = arrayBufferToBase64(await file.arrayBuffer());
+  const result = await uploadToEndpoint(
+    endpoint,
+    provider.apiKey?.trim() ?? "",
+    base64,
+    fieldName,
+  );
+  if (result.error) return result;
+
+  return ok({
+    url: result.data.url,
+    key: buildApiKeyTrackingKey(provider.type, extensionFromMime(file.type)),
+  });
+}
+
+/** 单渠道大小上限：imgbb 32MB、ffsky 不限、lsky 默认 10MB（可配置覆盖）。 */
+function resolveApiKeyProviderLimit(provider: ApiKeyProvider): number | null {
+  if (provider.type === "imgbb") return resolveImgbbMaxBytes();
+  if (provider.type === "lsky") return resolveLskyMaxBytes(provider);
+  return resolveFfskyMaxBytes();
+}
+
 // ── Telegram 上传 ──────────────────────────────────────────────
 
 /**
@@ -434,43 +491,22 @@ async function uploadToActiveProvider(
 
     case "api-key": {
       const apiProviders = ih?.apiProviders ?? [];
-      let sizeRejected = false;
+      let sizeRejectedLimit: number | null = null;
       for (const p of apiProviders) {
         if (!p.apiKey?.trim()) continue;
 
-        const apiKeyLimit =
-          p.type === "imgbb" ? resolveImgbbMaxBytes() : resolveFfskyMaxBytes();
+        const apiKeyLimit = resolveApiKeyProviderLimit(p);
         if (apiKeyLimit !== null && file.size > apiKeyLimit) {
-          sizeRejected = true;
+          sizeRejectedLimit = apiKeyLimit;
           continue;
         }
 
-        const { fieldName, defaultEndpoint } = getApiKeyProviderFieldInfo(
-          p.type,
-        );
-        const endpoint =
-          p.type === "ffsky"
-            ? p.apiEndpoint?.trim() || defaultEndpoint
-            : defaultEndpoint;
-
-        const base64 = arrayBufferToBase64(await file.arrayBuffer());
-        const result = await uploadToEndpoint(
-          endpoint,
-          p.apiKey.trim(),
-          base64,
-          fieldName,
-        );
+        const result = await uploadToApiKeyProvider(p, file);
         if (result.error) continue;
-        return ok({
-          url: result.data.url,
-          key: buildApiKeyTrackingKey(p.type, extensionFromMime(file.type)),
-        });
+        return ok(result.data);
       }
-      if (sizeRejected) {
-        const limit = resolveImgbbMaxBytes();
-        if (limit !== null) {
-          return err(fileSizeTooLargeError(limit));
-        }
+      if (sizeRejectedLimit !== null) {
+        return err(fileSizeTooLargeError(sizeRejectedLimit));
       }
       return null;
     }
@@ -742,29 +778,22 @@ export async function uploadForArticle(
   for (const p of apiProviders) {
     if (!p.apiKey?.trim()) continue;
 
-    const { fieldName, defaultEndpoint } = getApiKeyProviderFieldInfo(p.type);
-    const endpoint =
-      p.type === "ffsky"
-        ? p.apiEndpoint?.trim() || defaultEndpoint
-        : defaultEndpoint;
+    const sizeLimit = resolveApiKeyProviderLimit(p);
+    if (sizeLimit !== null && file.size > sizeLimit) {
+      return err({
+        reason: "IMAGE_HOSTING_UPLOAD_FAILED",
+        message: fileSizeTooLargeError(sizeLimit).message,
+      });
+    }
 
-    const base64 = arrayBufferToBase64(await file.arrayBuffer());
-    const result = await uploadToEndpoint(
-      endpoint,
-      p.apiKey.trim(),
-      base64,
-      fieldName,
-    );
+    const result = await uploadToApiKeyProvider(p, file);
 
     if (result.error) {
       lastError = result.error;
       continue;
     }
 
-    return finish(p.type, {
-      url: result.data.url,
-      key: buildApiKeyTrackingKey(p.type, extensionFromMime(file.type)),
-    });
+    return finish(p.type, result.data);
   }
 
   if (lastError) {
@@ -935,19 +964,15 @@ export async function uploadCommentImage(
   for (const p of apiProviders) {
     if (!p.apiKey?.trim()) continue;
 
-    const { fieldName, defaultEndpoint } = getApiKeyProviderFieldInfo(p.type);
-    const endpoint =
-      p.type === "ffsky"
-        ? p.apiEndpoint?.trim() || defaultEndpoint
-        : defaultEndpoint;
+    const sizeLimit = resolveApiKeyProviderLimit(p);
+    if (sizeLimit !== null && file.size > sizeLimit) {
+      return err({
+        reason: "COMMENT_IMAGE_UPLOAD_FAILED",
+        message: fileSizeTooLargeError(sizeLimit).message,
+      });
+    }
 
-    const base64 = arrayBufferToBase64(await file.arrayBuffer());
-    const result = await uploadToEndpoint(
-      endpoint,
-      p.apiKey.trim(),
-      base64,
-      fieldName,
-    );
+    const result = await uploadToApiKeyProvider(p, file);
 
     if (result.error) {
       return err({
@@ -956,10 +981,7 @@ export async function uploadCommentImage(
       });
     }
 
-    return finish(p.type, {
-      url: result.data.url,
-      key: buildApiKeyTrackingKey(p.type, extensionFromMime(file.type)),
-    });
+    return finish(p.type, result.data);
   }
 
   // ── 3. Telegram ──
@@ -1091,6 +1113,24 @@ export async function testConnection(
     }
 
     const providerType = input.apiKeyProviderType ?? "imgbb";
+
+    if (providerType === "lsky") {
+      const result = await LskyChannelApi.uploadToLskyChannel(
+        {
+          baseUrl: input.apiEndpoint?.trim() || DEFAULT_LSKY_BASE_URL,
+          token: apiKey,
+        },
+        base64ToFile(TEST_IMAGE_BASE64, "test.png", "image/png"),
+      );
+      if (result.error) {
+        return err({
+          reason: "IMAGE_HOSTING_TEST_FAILED",
+          message: result.error.message,
+        });
+      }
+      return ok({ success: true, url: result.data.url });
+    }
+
     const { fieldName, defaultEndpoint } =
       getApiKeyProviderFieldInfo(providerType);
     const apiEndpoint =
@@ -1275,7 +1315,9 @@ function resolveImageProcessingSettings(ih: SystemConfig["imageHosting"]) {
 function resolveApiKeyProviderLimitBytes(
   type: ApiKeyProviderType,
 ): number | null {
-  return type === "imgbb" ? resolveImgbbMaxBytes() : resolveFfskyMaxBytes();
+  if (type === "imgbb") return resolveImgbbMaxBytes();
+  if (type === "lsky") return resolveLskyMaxBytes();
+  return resolveFfskyMaxBytes();
 }
 
 export async function getCommentImageHostingConfig(

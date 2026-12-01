@@ -14,7 +14,8 @@ export type ActiveImageHostingProvider =
   (typeof IMAGE_HOSTING_ACTIVE_PROVIDER)[number];
 
 // ── API Key 图床类型 ──────────────────────────────────────────
-export const API_KEY_PROVIDER_TYPES = ["imgbb", "ffsky"] as const;
+// lsky：兰空图床 / 去不图床（Lsky Pro v1 API，Bearer Token + 原生文件上传）
+export const API_KEY_PROVIDER_TYPES = ["imgbb", "ffsky", "lsky"] as const;
 export type ApiKeyProviderType = (typeof API_KEY_PROVIDER_TYPES)[number];
 
 // ── S3 兼容存储子供应商 ──────────────────────────────────────
@@ -49,6 +50,8 @@ export const S3_PRESET_ENDPOINT_BUILDER: Partial<
 export const IMGBB_API_ENDPOINT = "https://api.imgbb.com/1/upload";
 export const IMGBB_UPLOAD_PAGE = "https://imgbb.com/upload";
 export const DEFAULT_FFSKY_API_ENDPOINT = "https://pic.ffsky.net/api/1/upload";
+/** 去不图床（Lsky Pro）站点根地址；上传端点由通道自动补全 /api/v1/upload */
+export const DEFAULT_LSKY_BASE_URL = "https://7bu.top";
 
 /**
  * 测试用的 1x1 PNG（有效签名 + 正确 CRC），用于验证图床 API key 连通性。
@@ -214,6 +217,7 @@ export type ImageHostingProviderLabel =
   | "s3"
   | "imgbb"
   | "ffsky"
+  | "lsky"
   | "telegram"
   | "discord"
   | "huggingface"

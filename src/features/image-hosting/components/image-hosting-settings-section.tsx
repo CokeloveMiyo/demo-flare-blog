@@ -104,11 +104,13 @@ const PROVIDER_DEFS: {
 const API_PROVIDER_LABELS: Record<ApiKeyProviderType, string> = {
   imgbb: "ImgBB",
   ffsky: "Ffsky",
+  lsky: "去不图床",
 };
 
 const API_PROVIDER_DESCS: Record<ApiKeyProviderType, () => string> = {
   imgbb: () => m.settings_image_hosting_api_provider_desc_imgbb(),
   ffsky: () => m.settings_image_hosting_api_provider_desc_ffsky(),
+  lsky: () => "兰空图床（Lsky Pro）：填写图床地址与个人中心获取的 API Token",
 };
 
 const S3_PROVIDER_LABELS: Record<S3Provider, string> = {
@@ -926,7 +928,12 @@ export function ImageHostingSettingsSection({
       name: API_PROVIDER_LABELS[type],
       type,
       apiKey: "",
-      apiEndpoint: type === "ffsky" ? "https://api.ffsky.top/api/upload" : "",
+      apiEndpoint:
+        type === "ffsky"
+          ? "https://api.ffsky.top/api/upload"
+          : type === "lsky"
+            ? "https://7bu.top"
+            : "",
       articleEnabled: true,
       commentEnabled: true,
     };
@@ -1569,7 +1576,7 @@ export function ImageHostingSettingsSection({
                                       />
                                     </div>
 
-                                    {p.type === "ffsky" && (
+                                    {p.type !== "imgbb" && (
                                       <div className="space-y-4">
                                         <label className="text-xs text-muted-foreground">
                                           API Endpoint
@@ -1583,7 +1590,11 @@ export function ImageHostingSettingsSection({
                                               e.target.value,
                                             )
                                           }
-                                          placeholder="https://api.ffsky.top/api/upload"
+                                          placeholder={
+                                            p.type === "lsky"
+                                              ? "https://7bu.top"
+                                              : "https://api.ffsky.top/api/upload"
+                                          }
                                           className="w-full rounded-none border border-border/30 bg-muted/10 px-4 py-5 text-sm text-foreground"
                                         />
                                       </div>
@@ -1631,7 +1642,7 @@ export function ImageHostingSettingsSection({
 
                       <div className="flex flex-wrap gap-2">
                         {(
-                          ["imgbb", "ffsky"] as readonly ApiKeyProviderType[]
+                          ["imgbb", "ffsky", "lsky"] as readonly ApiKeyProviderType[]
                         ).map((type) => (
                           <Button
                             key={type}
@@ -2957,7 +2968,7 @@ function FuwariImageHostingSection({
                                           }
                                         />
                                       </IHField>
-                                      {p.type === "ffsky" && (
+                                      {p.type !== "imgbb" && (
                                         <IHField label="API Endpoint">
                                           <Input
                                             value={p.apiEndpoint ?? ""}
@@ -2968,7 +2979,11 @@ function FuwariImageHostingSection({
                                                 e.target.value,
                                               )
                                             }
-                                            placeholder="https://api.ffsky.top/api/upload"
+                                            placeholder={
+                                              p.type === "lsky"
+                                                ? "https://7bu.top"
+                                                : "https://api.ffsky.top/api/upload"
+                                            }
                                           />
                                         </IHField>
                                       )}
@@ -3010,7 +3025,7 @@ function FuwariImageHostingSection({
 
                         <div className="flex flex-wrap gap-2">
                           {(
-                            ["imgbb", "ffsky"] as readonly ApiKeyProviderType[]
+                            ["imgbb", "ffsky", "lsky"] as readonly ApiKeyProviderType[]
                           ).map((type) => (
                             <Button
                               key={type}
