@@ -1,4 +1,4 @@
-import { eq } from "drizzle-orm";
+import { and, eq, sql } from "drizzle-orm";
 import { AboutArticleTable } from "@/lib/db/schema";
 
 export async function findAboutArticle(db: DB) {
@@ -23,6 +23,22 @@ export async function insertAboutArticle(
   return article;
 }
 
+/** Save the singleton in one statement while preserving its id and creation time. */
+export async function upsertAboutArticle(
+  db: DB,
+  data: { title: string; markdown: string },
+) {
+  const [article] = await db
+    .insert(AboutArticleTable)
+    .values(data)
+    .onConflictDoUpdate({
+      target: sql`1 = 1`,
+      set: { ...data, renderedHtml: null, renderVersion: null },
+    })
+    .returning();
+  return article;
+}
+
 export async function updateAboutArticle(
   db: DB,
   id: number,
@@ -30,7 +46,7 @@ export async function updateAboutArticle(
 ) {
   const [article] = await db
     .update(AboutArticleTable)
-    .set(data)
+    .set({ ...data, renderedHtml: null, renderVersion: null })
     .where(eq(AboutArticleTable.id, id))
     .returning();
   return article;
@@ -44,11 +60,17 @@ export async function updateRenderedCache(
   db: DB,
   id: number,
   data: { renderedHtml: string; renderVersion: string },
+  sourceMarkdown: string,
 ) {
   await db
     .update(AboutArticleTable)
     .set(data)
-    .where(eq(AboutArticleTable.id, id));
+    .where(
+      and(
+        eq(AboutArticleTable.id, id),
+        eq(AboutArticleTable.markdown, sourceMarkdown),
+      ),
+    );
 }
 
 /**

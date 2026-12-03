@@ -106,9 +106,9 @@ export function createEmailMessageFromNotification(
         ),
         headers: {
           "List-Unsubscribe": `<${event.data.unsubscribeUrl}>`,
-          "List-Unsubscribe-Post": "List-Unsubscribe=One-Click",
         },
         unsubscribe: getReplyNotificationUnsubscribe(event.data.unsubscribeUrl),
+        replyNotificationAccess: event.data.replyNotificationAccess,
       };
     case "friend_link.submitted":
       return {

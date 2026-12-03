@@ -112,7 +112,7 @@ async function getTargetContext(
         kind: "post" as const,
         title: post.title,
         commentUrl: `https://${serverEnv(context.env).DOMAIN}/post/${encodeURIComponent(post.slug)}?highlightCommentId=${comment.id}&rootId=${comment.rootId ?? comment.id}#comment-${comment.id}`,
-        post: { slug: post.slug, title: post.title },
+        post: { id: post.id, slug: post.slug, title: post.title },
       };
     }
   }
@@ -124,8 +124,9 @@ async function getTargetContext(
     if (moment) {
       return {
         kind: "moment" as const,
+        momentId: moment.id,
         title: m.comments_moment_notification_title(),
-        commentUrl: `https://${serverEnv(context.env).DOMAIN}/moments?highlightCommentId=${comment.id}&rootId=${comment.rootId ?? comment.id}#comment-${comment.id}`,
+        commentUrl: `https://${serverEnv(context.env).DOMAIN}/moments?momentId=${comment.momentId}&highlightCommentId=${comment.id}&rootId=${comment.rootId ?? comment.id}#comment-${comment.id}`,
       };
     }
   }
@@ -191,6 +192,7 @@ async function sendReplyNotificationForTarget(
       },
       target: {
         kind: "post",
+        postId: target.post.id,
         slug: target.post.slug,
         title: target.post.title,
       },
@@ -207,7 +209,11 @@ async function sendReplyNotificationForTarget(
           typeof sendReplyNotification
         >[1]["comment"]["content"],
       },
-      target: { kind: "moment", title: target.title },
+      target: {
+        kind: "moment",
+        title: target.title,
+        momentId: target.momentId,
+      },
       skipNotifyUserId: moderatorUserId,
     });
   } else if (target.kind === "about") {
