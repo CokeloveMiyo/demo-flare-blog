@@ -20,7 +20,9 @@ import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Input } from "@/components/ui/input";
+import { SecretInput } from "@/features/config/components/secret-input";
 import type { SystemConfig } from "@/features/config/config.schema";
+import { useSettingsSecrets } from "@/features/config/hooks/use-settings-secrets";
 import {
   type ActiveImageHostingProvider,
   type ApiKeyProvider,
@@ -527,6 +529,7 @@ export function ImageHostingSettingsSection({
   testImageHostingConnection,
 }: ImageHostingSettingsSectionProps) {
   const { setValue, watch } = useFormContext<SystemConfig>();
+  const secretAvailable = useSettingsSecrets();
 
   const activeProvider = watch("imageHosting.activeProvider") ?? null;
 
@@ -722,8 +725,10 @@ export function ImageHostingSettingsSection({
   };
 
   const canTestS3 =
-    !!s3AccessKeyId.trim() &&
-    !!s3SecretAccessKey.trim() &&
+    secretAvailable(s3AccessKeyId, { path: "imageHosting.s3.accessKeyId" }) &&
+    secretAvailable(s3SecretAccessKey, {
+      path: "imageHosting.s3.secretAccessKey",
+    }) &&
     !!s3Endpoint.trim() &&
     !!s3Bucket.trim();
 
@@ -735,6 +740,7 @@ export function ImageHostingSettingsSection({
       const result = await testImageHostingConnection({
         data: {
           category: "api-key",
+          providerId: provider.id,
           apiKeyProviderType: provider.type,
           apiKey: provider.apiKey,
           apiEndpoint: provider.apiEndpoint,
@@ -809,7 +815,9 @@ export function ImageHostingSettingsSection({
     }
   };
 
-  const canTestTelegram = !!tgBotToken.trim() && !!tgChatId.trim();
+  const canTestTelegram =
+    secretAvailable(tgBotToken, { path: "imageHosting.telegram.botToken" }) &&
+    !!tgChatId.trim();
 
   // ── Test Discord ──
   const handleTestDiscord = async () => {
@@ -847,7 +855,9 @@ export function ImageHostingSettingsSection({
     }
   };
 
-  const canTestDiscord = !!dcBotToken.trim() && !!dcChannelId.trim();
+  const canTestDiscord =
+    secretAvailable(dcBotToken, { path: "imageHosting.discord.botToken" }) &&
+    !!dcChannelId.trim();
 
   // ── Test HuggingFace ──
   const handleTestHuggingFace = async () => {
@@ -880,7 +890,9 @@ export function ImageHostingSettingsSection({
     }
   };
 
-  const canTestHf = !!hfToken.trim() && !!hfRepo.trim();
+  const canTestHf =
+    secretAvailable(hfToken, { path: "imageHosting.huggingface.token" }) &&
+    !!hfRepo.trim();
 
   // ── Test WebDAV ──
   const handleTestWebDAV = async () => {
@@ -1352,7 +1364,8 @@ export function ImageHostingSettingsSection({
                             Access Key ID
                           </label>
                           <div className="relative">
-                            <Input
+                            <SecretInput
+                              name="imageHosting.s3.accessKeyId"
                               type="password"
                               placeholder="AKIA..."
                               value={s3AccessKeyId}
@@ -1378,7 +1391,8 @@ export function ImageHostingSettingsSection({
                             Secret Access Key
                           </label>
                           <div className="relative">
-                            <Input
+                            <SecretInput
+                              name="imageHosting.s3.secretAccessKey"
                               type="password"
                               value={s3SecretAccessKey}
                               onChange={(e) => {
@@ -1605,7 +1619,8 @@ export function ImageHostingSettingsSection({
                                         API Key
                                       </label>
                                       <div className="relative">
-                                        <Input
+                                        <SecretInput
+                                          name={`imageHosting.apiProviders.${apiProviders.findIndex((item) => item.id === p.id)}.apiKey`}
                                           type="password"
                                           value={p.apiKey ?? ""}
                                           onChange={(e) =>
@@ -1627,7 +1642,11 @@ export function ImageHostingSettingsSection({
                                     <TestToolbar
                                       status={status}
                                       onTest={() => handleTestApi(p)}
-                                      canTest={!!p.apiKey?.trim()}
+                                      canTest={secretAvailable(p.apiKey, {
+                                        path: "imageHosting.apiProviders.apiKey",
+                                        providerId: p.id,
+                                        providerType: p.type,
+                                      })}
                                     />
                                     {status === "SUCCESS" && echo && (
                                       <EchoBlock url={echo} />
@@ -1669,7 +1688,8 @@ export function ImageHostingSettingsSection({
                             {m.settings_image_hosting_field_bot_token_label()}
                           </label>
                           <div className="relative">
-                            <Input
+                            <SecretInput
+                              name="imageHosting.telegram.botToken"
                               type="password"
                               placeholder="123456:ABC-..."
                               value={tgBotToken}
@@ -1768,7 +1788,8 @@ export function ImageHostingSettingsSection({
                             {m.settings_image_hosting_field_bot_token_label()}
                           </label>
                           <div className="relative">
-                            <Input
+                            <SecretInput
+                              name="imageHosting.discord.botToken"
                               type="password"
                               placeholder="MT..."
                               value={dcBotToken}
@@ -1895,7 +1916,8 @@ export function ImageHostingSettingsSection({
                             {m.settings_image_hosting_field_hf_token_label()}
                           </label>
                           <div className="relative">
-                            <Input
+                            <SecretInput
+                              name="imageHosting.huggingface.token"
                               type="password"
                               placeholder="hf_..."
                               value={hfToken}
@@ -2030,7 +2052,8 @@ export function ImageHostingSettingsSection({
                             {m.settings_image_hosting_field_webdav_password_label()}
                           </label>
                           <div className="relative">
-                            <Input
+                            <SecretInput
+                              name="imageHosting.webdav.password"
                               type="password"
                               value={wdPassword}
                               onChange={(e) => {
@@ -2160,7 +2183,8 @@ export function ImageHostingSettingsSection({
             <label className="text-sm text-muted-foreground">
               {m.settings_moderation_api_key_label()}
             </label>
-            <Input
+            <SecretInput
+              name="imageHosting.moderation.moderateContentApiKey"
               value={moderateContentApiKey}
               placeholder="xxxxxxxxxxxx"
               onChange={(e) =>
@@ -2493,6 +2517,7 @@ function FuwariImageHostingSection({
   canTestWebDAV: boolean;
 }) {
   const { setValue } = useFormContext<SystemConfig>();
+  const secretAvailable = useSettingsSecrets();
 
   return (
     <div className="flex flex-col gap-4">
@@ -2748,7 +2773,8 @@ function FuwariImageHostingSection({
                           </IHField>
                           <IHField label="Access Key ID">
                             <div className="relative">
-                              <Input
+                              <SecretInput
+                                name="imageHosting.s3.accessKeyId"
                                 type="password"
                                 placeholder="AKIA..."
                                 value={s3AccessKeyId}
@@ -2769,7 +2795,8 @@ function FuwariImageHostingSection({
                           </IHField>
                           <IHField label="Secret Access Key">
                             <div className="relative">
-                              <Input
+                              <SecretInput
+                                name="imageHosting.s3.secretAccessKey"
                                 type="password"
                                 value={s3SecretAccessKey}
                                 onChange={(e) => {
@@ -2989,7 +3016,8 @@ function FuwariImageHostingSection({
                                       )}
                                       <IHField label="API Key">
                                         <div className="relative">
-                                          <Input
+                                          <SecretInput
+                                            name={`imageHosting.apiProviders.${apiProviders.findIndex((item) => item.id === p.id)}.apiKey`}
                                             type="password"
                                             value={p.apiKey ?? ""}
                                             onChange={(e) =>
@@ -3010,7 +3038,11 @@ function FuwariImageHostingSection({
                                       <TestToolbar
                                         status={status}
                                         onTest={() => testApi(p)}
-                                        canTest={!!p.apiKey?.trim()}
+                                        canTest={secretAvailable(p.apiKey, {
+                                          path: "imageHosting.apiProviders.apiKey",
+                                          providerId: p.id,
+                                          providerType: p.type,
+                                        })}
                                       />
                                       {status === "SUCCESS" && echo && (
                                         <EchoBlock url={echo} />
@@ -3051,7 +3083,8 @@ function FuwariImageHostingSection({
                             label={m.settings_image_hosting_field_bot_token_label()}
                           >
                             <div className="relative">
-                              <Input
+                              <SecretInput
+                                name="imageHosting.telegram.botToken"
                                 type="password"
                                 placeholder="123456:ABC-..."
                                 value={tgBotToken}
@@ -3138,7 +3171,8 @@ function FuwariImageHostingSection({
                             label={m.settings_image_hosting_field_bot_token_label()}
                           >
                             <div className="relative">
-                              <Input
+                              <SecretInput
+                                name="imageHosting.discord.botToken"
                                 type="password"
                                 placeholder="MT..."
                                 value={dcBotToken}
@@ -3253,7 +3287,8 @@ function FuwariImageHostingSection({
                             label={m.settings_image_hosting_field_hf_token_label()}
                           >
                             <div className="relative">
-                              <Input
+                              <SecretInput
+                                name="imageHosting.huggingface.token"
                                 type="password"
                                 placeholder="hf_..."
                                 value={hfToken}
@@ -3370,7 +3405,8 @@ function FuwariImageHostingSection({
                             label={m.settings_image_hosting_field_webdav_password_label()}
                           >
                             <div className="relative">
-                              <Input
+                              <SecretInput
+                                name="imageHosting.webdav.password"
                                 type="password"
                                 value={wdPassword}
                                 onChange={(e) => {
@@ -3495,7 +3531,8 @@ function FuwariImageHostingSection({
               label={m.settings_moderation_api_key_label()}
               hint={m.settings_moderation_moderatecontent_key_desc()}
             >
-              <Input
+              <SecretInput
+                name="imageHosting.moderation.moderateContentApiKey"
                 value={moderateContentApiKey}
                 placeholder="xxxxxxxxxxxx"
                 onChange={(e) =>
