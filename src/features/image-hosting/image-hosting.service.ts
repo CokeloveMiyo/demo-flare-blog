@@ -285,46 +285,59 @@ function buildApiKeyTrackingKey(providerType: string, ext: string): string {
  * API Key 图床单渠道上传。lsky（兰空/去不图床）走 Bearer + 原生文件上传，
  * imgbb/ffsky 走 Chevereto 的 base64 表单。
  */
-async function uploadToApiKeyProvider(
+export async function uploadToConfiguredApiKeyProvider(
   provider: ApiKeyProvider,
   file: File,
-): Promise<
-  Result<
-    { url: string; key: string },
-    { reason: "PROVIDER_REQUEST_FAILED"; message: string }
-  >
-> {
+) {
+  const apiKey = provider.apiKey?.trim();
+  if (!apiKey) return err({ reason: "PROVIDER_NOT_CONFIGURED" });
+
   if (provider.type === "lsky") {
-    const result = await LskyChannelApi.uploadToLskyChannel(
+    const lskyMaximum = resolveLskyMaxBytes(provider);
+    if (lskyMaximum !== null && file.size > lskyMaximum)
+      return err({ reason: "FILE_TOO_LARGE" });
+    const lskyResult = await LskyChannelApi.uploadToLskyChannel(
       {
         baseUrl: provider.apiEndpoint?.trim() || DEFAULT_LSKY_BASE_URL,
-        token: provider.apiKey?.trim() ?? "",
+        token: apiKey,
       },
       file,
     );
-    if (result.error) return result;
-    return ok({ url: result.data.url, key: result.data.key });
+    if (lskyResult.error) return lskyResult;
+    return ok({ url: lskyResult.data.url, key: lskyResult.data.key });
   }
 
-  const { fieldName, defaultEndpoint } = getApiKeyProviderFieldInfo(provider.type);
+  const maximum =
+    provider.type === "imgbb" ? resolveImgbbMaxBytes() : resolveFfskyMaxBytes();
+  if (maximum !== null && file.size > maximum)
+    return err({ reason: "FILE_TOO_LARGE" });
+  const { fieldName, defaultEndpoint } = getApiKeyProviderFieldInfo(
+    provider.type,
+  );
   const endpoint =
     provider.type === "ffsky"
       ? provider.apiEndpoint?.trim() || defaultEndpoint
       : defaultEndpoint;
-
-  const base64 = arrayBufferToBase64(await file.arrayBuffer());
   const result = await uploadToEndpoint(
     endpoint,
-    provider.apiKey?.trim() ?? "",
-    base64,
+    apiKey,
+    arrayBufferToBase64(await file.arrayBuffer()),
     fieldName,
   );
   if (result.error) return result;
-
   return ok({
     url: result.data.url,
     key: buildApiKeyTrackingKey(provider.type, extensionFromMime(file.type)),
   });
+}
+
+/** 统一 API Key 图床的错误文案：部分失败分支只带 reason，没有 message。 */
+function describeApiKeyProviderError(error: unknown): string {
+  if (error && typeof error === "object" && "message" in error) {
+    const message = (error as { message?: unknown }).message;
+    if (typeof message === "string" && message.trim()) return message;
+  }
+  return "API key image host upload failed";
 }
 
 /** 单渠道大小上限：imgbb 32MB、ffsky 不限、lsky 默认 10MB（可配置覆盖）。 */
@@ -502,7 +515,7 @@ async function uploadToActiveProvider(
           continue;
         }
 
-        const result = await uploadToApiKeyProvider(p, file);
+        const result = await uploadToConfiguredApiKeyProvider(p, file);
         if (result.error) continue;
         return ok(result.data);
       }
@@ -795,10 +808,10 @@ export async function uploadForArticle(
       });
     }
 
-    const result = await uploadToApiKeyProvider(p, file);
+    const result = await uploadToConfiguredApiKeyProvider(p, file);
 
     if (result.error) {
-      lastError = result.error;
+      lastError = { message: describeApiKeyProviderError(result.error) };
       continue;
     }
 
@@ -979,12 +992,12 @@ export async function uploadCommentImage(
       });
     }
 
-    const result = await uploadToApiKeyProvider(p, file);
+    const result = await uploadToConfiguredApiKeyProvider(p, file);
 
     if (result.error) {
       return err({
         reason: "COMMENT_IMAGE_UPLOAD_FAILED",
-        message: result.error.message,
+        message: describeApiKeyProviderError(result.error),
       });
     }
 
